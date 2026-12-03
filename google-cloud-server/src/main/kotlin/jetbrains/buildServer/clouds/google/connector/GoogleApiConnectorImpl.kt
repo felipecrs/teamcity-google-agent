@@ -120,7 +120,7 @@ class GoogleApiConnectorImpl : GoogleApiConnector {
         @Suppress("IMPLICIT_CAST_TO_ANY")
         val instanceBootImage = when(details.imageType) {
             GoogleCloudImageType.Image -> "projects/$instanceBootImageProject/global/images/${details.sourceImage}"
-            GoogleCloudImageType.ImageFamily -> "projects/$instanceBootImageProject/global/imageFamilies/${details.sourceImageFamily}"
+            GoogleCloudImageType.ImageFamily -> "projects/$instanceBootImageProject/global/images/family/${details.sourceImageFamily}"
             else -> LOG.warn("Invalid imageType: ${details.imageType}")
         }
 
@@ -332,15 +332,15 @@ class GoogleApiConnectorImpl : GoogleApiConnector {
 
         val res = getOperation(instance.startOperationId!!, myProjectId!!, instance.zone) ?: return@runBlocking emptyArray()
 
-        if (res.httpErrorMessage != null || res.httpErrorStatusCode > 0) {
-            res.error?.errorsList?.map { e ->
+        if (res.hasHttpErrorMessage() || res.hasHttpErrorStatusCode()) {
+            res.error.errorsList.map { e ->
                 TypedCloudErrorInfo(
                     res.operationType,
                     generalDescriptionFromError(e)
                 )
-            }?.toTypedArray() ?: arrayOf(
-                TypedCloudErrorInfo("Failed to retrieve the errors, check Google Cloud Operations for more info")
-            )
+            }.ifEmpty {
+                listOf(TypedCloudErrorInfo("Failed to retrieve the errors, check Google Cloud Operations for more info"))
+            }.toTypedArray()
         } else {
             emptyArray()
         }
@@ -369,8 +369,8 @@ class GoogleApiConnectorImpl : GoogleApiConnector {
                 .await()
 
         images.iterateAll()
-                .filter { it.family != null }
                 .map { it.family }
+                .filter { it.isNotEmpty() }
                 .distinct()
                 .sorted()
     }
@@ -422,7 +422,7 @@ class GoogleApiConnectorImpl : GoogleApiConnector {
         val items = mutableListOf<T>()
 
         myProjectId?.let { items.addAll(block(it)) }
-        getVpcHostProjects()?.let { items.addAll(block(it.name)) }
+        getVpcHostProjects()?.name?.takeIf { it.isNotEmpty() }?.let { items.addAll(block(it)) }
 
         return items
     }
